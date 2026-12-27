@@ -21,16 +21,6 @@ body{font-family:var(--ui);background:#2A0712;color:var(--cream);min-height:100v
   background-image:radial-gradient(circle at 18% 0%,#5E1026 0%,transparent 55%),radial-gradient(circle at 88% 100%,#7A1433 0%,transparent 50%);
   background-attachment:fixed}
 
-/* ---------- barra do protótipo (andaime, não faz parte do produto) ---------- */
-.proto{position:sticky;top:0;z-index:99;display:flex;flex-wrap:wrap;gap:6px;align-items:center;
-  padding:8px 12px;background:rgba(18,4,10,.93);border-bottom:1px solid rgba(232,192,125,.25)}
-.proto b{font:600 10px/1 var(--ui);letter-spacing:.16em;text-transform:uppercase;color:var(--gold);opacity:.8;margin-right:4px}
-.proto button{font:500 12px var(--ui);color:#F6E3EC;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.16);
-  border-radius:99px;padding:6px 12px;cursor:pointer;transition:.15s}
-.proto button:hover{background:rgba(255,45,155,.25);border-color:var(--pink)}
-.proto button.on{background:var(--pink);border-color:var(--pink);color:#fff}
-.proto .sep{width:1px;height:20px;background:rgba(255,255,255,.18);margin:0 6px}
-
 /* ---------- palco ---------- */
 .stage{display:flex;gap:30px;align-items:flex-start;justify-content:center;padding:22px;flex-wrap:wrap}
 .lab{font:600 10px/1 var(--ui);letter-spacing:.2em;text-transform:uppercase;color:var(--gold);opacity:.6;margin-bottom:9px;text-align:center}
@@ -71,9 +61,8 @@ body{font-family:var(--ui);background:#2A0712;color:var(--cream);min-height:100v
 
 /* lobby */
 .lobbygrid{display:flex;gap:44px;align-items:center;justify-content:center;flex-wrap:wrap}
-.qr{display:grid;grid-template-columns:repeat(21,1fr);width:176px;height:176px;background:#fff;padding:8px;border-radius:7px}
-.qr i{background:transparent}
-.qr i.k{background:var(--wine-deep)}
+.qrbox{width:190px;height:190px;background:#fff;border-radius:7px;overflow:hidden}
+.qrbox svg{display:block;width:100%;height:100%}
 .code{font:800 clamp(28px,4.6vw,48px)/1 var(--serif);letter-spacing:.2em;color:var(--gold)}
 .chips{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;max-width:470px}
 .chip{font:500 14px var(--ui);background:rgba(255,246,236,.1);color:var(--cream);border:1px solid rgba(232,192,125,.45);
@@ -167,48 +156,51 @@ textarea:focus{outline:0;border-color:var(--pink)}
   .confetti,.sweep{display:none}
 }
 @media(max-width:1060px){.stage{flex-direction:column;align-items:center}.phonewrap{flex:0 0 auto}}
+
+/* ---------- TV x celular ---------- */
+.is-tv .phonewrap,.is-phone .tvwrap{display:none}
+.is-tv .stage{padding:24px;min-height:100vh;align-items:center}
+.is-tv .tvwrap{flex:1 1 auto;max-width:min(1600px,calc((100vh - 90px)*16/9))}
+.is-phone .stage{padding:0;display:block}
+.is-phone .phonewrap{max-width:none;min-width:0}
+.is-phone .phone{padding:0;border-radius:0;box-shadow:none}
+.is-phone .screen{height:100vh;height:100dvh;border-radius:0}
+.is-phone .pbody{width:100%;max-width:460px;margin:0 auto;padding-top:24px}
+.is-phone textarea{font-size:16px}
+.pbody.center{justify-content:safe center}
+.tvbody{justify-content:safe center}
+.slist textarea{background:rgba(255,246,236,.08);border-color:rgba(232,192,125,.3);color:var(--cream)}
+.slist.wide{flex:2 1 340px;max-width:560px}
+.retro{flex:none}
+.mural{min-height:120px}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.link{font-size:13px;word-break:break-all;text-align:left}
+.erro{font:500 13px/1.4 var(--ui);color:#fff;background:var(--cherry);border-radius:10px;padding:9px 13px;text-align:center}
+.plink{border:0;background:none;color:var(--cherry);font:500 13px var(--ui);text-decoration:underline;cursor:pointer;padding:10px}
+.aviso{position:fixed;top:0;left:0;right:0;z-index:99;background:var(--cherry);color:#fff;font:600 13px var(--ui);text-align:center;padding:8px}
 </style>
 </head>
 <body>
 
-<div class="proto">
-  <b>Protótipo</b>
-  <button data-go="setup">1 Setup</button>
-  <button data-go="lobby">2 Lobby</button>
-  <button data-go="question">3 Pergunta</button>
-  <button data-go="reveal">4 Revelação</button>
-  <button data-go="final">5 Final</button>
-  <span class="sep"></span>
-  <button id="simJoin">Simular entradas</button>
-  <button id="simVotes">Simular votos das outras</button>
-  <button id="resetBtn">Recomeçar</button>
-  <span class="sep"></span>
-  <button data-view="both" class="on">Lado a lado</button>
-  <button data-view="tv">Só TV</button>
-  <button data-view="phone">Só celular</button>
-</div>
+<div class="aviso hide" id="aviso">Sem conexão. Tentando de novo&#8230;</div>
 
 <div class="stage">
-  <div class="tvwrap" id="tvwrap">
-    <div class="lab">Tela principal &mdash; TV ou notebook</div>
-    <div class="doily"><div class="tv" id="tv"></div></div>
-  </div>
-  <div class="phonewrap" id="phonewrap">
-    <div class="lab">Celular da participante</div>
-    <div class="phone"><div class="screen">
-      <div class="notch"><span></span></div>
-      <div class="pbody" id="ph"></div>
-    </div></div>
-  </div>
+  <div class="tvwrap"><div class="doily"><div class="tv" id="tv"></div></div></div>
+  <div class="phonewrap"><div class="phone"><div class="screen"><div class="pbody" id="ph"></div></div></div></div>
 </div>
 
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"
+  integrity="sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k" crossorigin="anonymous"></script>
 <script>
 /* ============================================================
-   PROTÓTIPO VISUAL — Retrô da Noite
-   Estado em memória. Quando o visual for aprovado, só o objeto
-   Store vira Supabase (ou servidor local) e as telas ficam iguais.
+   CONFIGURAÇÃO — copie do painel do Supabase.
+   Use só a chave pública ("publishable" ou "anon public").
+   NUNCA coloque aqui a chave "secret" / "service_role".
    ============================================================ */
+var SUPABASE_URL = "";
+var SUPABASE_KEY = "";
 
+/* Endereço sem ?sala = tela da TV. Com ?sala=CODIGO = celular. */
 var NAMES = ["Ana","Bia","Carol","Duda","Fê","Má"];
 var QUESTIONS = [
   "Quem mais evoluiu este ano?",
@@ -222,47 +214,106 @@ var QUESTIONS = [
   "Quem foi o maior apoio nas horas difíceis?",
   "Quem a gente mais quer ver brilhando em 2027?"
 ];
-var SIM_NOTES = [
-  "Mudou de cidade, de trabalho e ainda achou tempo pra terapia. Inspirador demais.",
-  "Chorei de rir com esse episódio. Guardei até print.",
-  "Ela não sabe, mas aquele conselho de março mudou meu ano inteiro.",
-  "Sem comentários, só respeito.",
-  "A prova está na foto. Não tem defesa."
-];
-var ROOM = "RETRO26";
+var ERROS = {
+  POUCAS_JOGADORAS: "Coloque pelo menos dois nomes.",
+  SEM_PERGUNTAS: "Coloque pelo menos uma pergunta.",
+  LISTA_GRANDE_DEMAIS: "O limite é de 40 nomes e 60 perguntas.",
+  NOME_OCUPADO: "Esse nome já entrou por outro celular. Se for você, peça para a anfitriã liberar.",
+  JA_ENTROU: "Este celular já entrou com outro nome. Peça para a anfitriã liberar.",
+  JOGADORA_INEXISTENTE: "Não encontrei esse nome na sala.",
+  DISPOSITIVO_INVALIDO: "Seu nome foi liberado. Entre de novo.",
+  FORA_DE_HORA: "Essa votação já fechou.",
+  NAO_AUTORIZADO: "Só a tela que criou a sala pode fazer isso."
+};
 
-var S = {};
-function reset(){
-  S.people = NAMES.map(function(n,i){ return {id:"p"+i, name:n, joined:false}; });
-  S.questions = QUESTIONS.map(function(t,i){ return {id:"q"+i, text:t}; });
-  S.qi = 0; S.phase = "setup"; S.me = null;
-  S.votes = {}; S.notes = {};
-  S.questions.forEach(function(q){ S.votes[q.id] = {}; S.notes[q.id] = []; });
-  S.draft = newDraft();
+/* ---------- memória do aparelho ---------- */
+var mem = {};
+function load(k){ try{ return JSON.parse(localStorage.getItem("retro."+k)); }catch(e){ return mem[k] || null; } }
+function save(k,v){ mem[k] = v; try{ localStorage.setItem("retro."+k, JSON.stringify(v)); }catch(e){} }
+function deviceId(){
+  var d = load("device");
+  if(!d){
+    d = Array.from(crypto.getRandomValues(new Uint8Array(16)), function(b){ return ("0"+b.toString(16)).slice(-2); }).join("");
+    save("device", d);
+  }
+  return d;
 }
-function newDraft(){ return {target:null, text:"", anon:false, sending:0}; }
 
-function q(){ return S.questions[S.qi]; }
-function joined(){ return S.people.filter(function(p){ return p.joined; }); }
-function votesOf(qid){ return S.votes[qid] || {}; }
-function nVotes(qid){ return Object.keys(votesOf(qid)).length; }
-function person(id){ return S.people.filter(function(p){ return p.id===id; })[0]; }
-function iVoted(){ return S.me && votesOf(q().id)[S.me] !== undefined; }
+var sala = (new URLSearchParams(location.search).get("sala") || "").trim().toUpperCase();
+var isPhone = !!sala;
+var DEVICE = deviceId();
+var host = isPhone ? null : load("host");            /* {code, secret} */
+var code = isPhone ? sala : (host && host.code);
+var me = isPhone ? load("me."+code) : null;
+var st = null, missing = false, busy = false, erro = "", suspenseUntil = 0, seq = 0;
+var draft = newDraft(), setup = null;
+function newDraft(){ return {target:null, text:"", anon:false}; }
 
-function tally(qid){
-  var t = {};
-  S.people.forEach(function(p){ t[p.id] = 0; });
-  var v = votesOf(qid);
-  Object.keys(v).forEach(function(k){ t[v[k]] = (t[v[k]]||0) + 1; });
-  var arr = S.people.map(function(p){ return {id:p.id, name:p.name, n:t[p.id]||0}; });
-  arr.sort(function(a,b){ return b.n - a.n; });
-  return arr;
+/* ---------- conversa com o Supabase ---------- */
+function rpc(fn, args){
+  var ctl = new AbortController(), timer = setTimeout(function(){ ctl.abort(); }, 10000);
+  return fetch(SUPABASE_URL.replace(/\/+$/,"") + "/rest/v1/rpc/" + fn, {
+    method:"POST", headers:{"Content-Type":"application/json", apikey:SUPABASE_KEY},
+    body:JSON.stringify(args), signal:ctl.signal
+  }).then(function(r){
+    return r.text().then(function(t){
+      var b = null; try{ b = t ? JSON.parse(t) : null; }catch(e){}
+      if(!r.ok){ var e = new Error((b && b.message) || ("HTTP " + r.status)); e.server = true; throw e; }
+      return b;
+    });
+  }).finally(function(){ clearTimeout(timer); });
 }
-function winners(qid){
-  var a = tally(qid);
-  if(!a.length || a[0].n === 0) return [];
-  return a.filter(function(x){ return x.n === a[0].n; });
+function msg(e){
+  return ERROS[e.message] || (e.server ? "Erro no servidor: " + e.message : "Sem conexão. Tente de novo.");
 }
+function refresh(){
+  if(!code) return Promise.resolve();
+  var n = ++seq;
+  return rpc("room_state", {p_code:code, p_player:me, p_device:DEVICE}).then(function(s){
+    if(n !== seq) return;                            /* chegou resposta mais nova antes */
+    document.getElementById("aviso").classList.add("hide");
+    missing = !s;
+    if(s){
+      if(st && st.phase === "question" && s.phase === "reveal"){
+        var ms = isPhone ? 4500 : 2200;              /* a TV revela antes dos celulares */
+        suspenseUntil = Date.now() + ms;
+        setTimeout(render, ms + 30);
+      }
+      if(!st || st.question.id !== s.question.id) { draft = newDraft(); erro = ""; }
+      if(isPhone && me && !s.me){ me = null; save("me."+code, null); }
+    }
+    st = s;
+    render();
+  }).catch(function(e){
+    if(n !== seq) return;
+    var a = document.getElementById("aviso");
+    a.textContent = msg(e); a.classList.remove("hide");
+  });
+}
+function act(p){                                     /* uma ação por vez: evita toque duplo */
+  if(busy) return;
+  busy = true; erro = ""; render();
+  p().catch(function(e){ erro = msg(e); }).then(refresh).then(function(){ busy = false; render(); });
+}
+function hostDo(action, text){
+  act(function(){ return rpc("host_action", {p_code:code, p_secret:host.secret, p_action:action, p_text:text || null}); });
+}
+(function loop(){
+  var wait = document.hidden ? 10000 : 2000;
+  setTimeout(function(){ (busy ? Promise.resolve() : refresh()).then(loop); }, wait);
+})();
+document.addEventListener("visibilitychange", function(){ if(!document.hidden && !busy) refresh(); });
+
+/* ---------- ajudantes ---------- */
+function joined(){ return st.players.filter(function(p){ return p.joined; }); }
+function winners(res){
+  res = res || [];
+  return res.filter(function(x){ return x.n === res[0].n; });
+}
+function suspense(){ return st.phase === "reveal" && Date.now() < suspenseUntil; }
+function roomLink(){ return location.href.split(/[?#]/)[0] + "?sala=" + code; }
+function esc(s){ return String(s).replace(/[&<>"']/g, function(c){
+  return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]; }); }
 
 /* ---------- decoração ---------- */
 function star(x,y,s,c,d){
@@ -274,19 +325,11 @@ function decor(){
          star("12%","82%",19,"#FFF6EC",2.1) + star("88%","76%",24,"#E8C07D",.7) +
          star("50%","6%",13,"#FF8FC3",1.7);
 }
-function qrGrid(){
-  var cells = [], i, r, c, on;
-  for(r=0;r<21;r++) for(c=0;c<21;c++){
-    var fin = (r<7&&c<7)||(r<7&&c>13)||(r>13&&c<7);
-    if(fin){
-      var rr = r>13? r-14 : r, cc = c>13? c-14 : c;
-      on = (rr===0||rr===6||cc===0||cc===6) || (rr>1&&rr<5&&cc>1&&cc<5);
-    } else {
-      on = ((r*7 + c*13 + r*c*3) % 5) < 2;
-    }
-    cells.push('<i class="'+(on?"k":"")+'"></i>');
-  }
-  return '<div class="qr">'+cells.join("")+'</div>';
+function qr(){
+  if(typeof qrcode === "undefined") return "";       /* sem QR, o link ao lado resolve */
+  var g = qrcode(0, "M"); g.addData(roomLink()); g.make();
+  return '<div class="qrbox">'+g.createSvgTag({cellSize:4, margin:8, scalable:true})+'</div>'+
+    '<div class="tiny" style="margin-top:9px">aponte a câmera</div>';
 }
 function confetti(){
   var cols = ["#FF2D9B","#E8C07D","#FFF6EC","#FF8FC3","#C8102E","#BBD9F2"], out = [];
@@ -297,325 +340,259 @@ function confetti(){
   return '<div class="confetti">'+out.join("")+'</div>';
 }
 function noteCard(n,i){
-  var who = n.anon
-    ? '<div class="who anon">&#9733; anônima</div>'
-    : '<div class="who">&mdash; '+n.author+'</div>';
+  var who = n.anon ? '<div class="who anon">&#9733; anônima</div>' : '<div class="who">&mdash; '+esc(n.author)+'</div>';
   return '<div class="note" style="--r:'+((i%3)-1)*1.6+'deg"><p>'+esc(n.text)+'</p>'+who+'</div>';
 }
-function esc(s){ return String(s).replace(/[&<>"]/g, function(c){
-  return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]; }); }
 
 /* ============================ TELA PRINCIPAL ============================ */
+var lastTV = "";
 function renderTV(){
-  var tv = document.getElementById("tv"), body = "", foot = "", extra = "";
+  var body = "", foot = "", party = false, sweep = false, off = busy ? " disabled" : "";
+  var err = erro ? '<div class="erro">'+esc(erro)+'</div>' : "";
 
-  if(S.phase === "setup"){
-    body =
-      '<div class="kicker">Girls Night &middot; 2026</div>'+
-      '<div class="script pink">Retrô da Noite</div>'+
-      '<div class="sub">Confirme quem está jogando e as categorias da noite. Dá para editar tudo e ainda inventar pergunta no meio do jogo.</div>'+
-      '<div class="setuplists">'+
-        '<div class="slist"><h4>Quem pode ser votada</h4><ul>'+
-          S.people.map(function(p){ return '<li><b>&#9679;</b>'+p.name+'</li>'; }).join("")+
-        '</ul></div>'+
-        '<div class="slist"><h4>Perguntas da noite</h4><ul>'+
-          S.questions.slice(0,5).map(function(x,i){ return '<li><b>'+(i+1)+'</b>'+x.text+'</li>'; }).join("")+
-          '<li><b>&#8230;</b>+ '+(S.questions.length-5)+' categorias</li>'+
-        '</ul></div>'+
-      '</div>';
-    foot = '<button class="btn btn-pink" onclick="go(\'lobby\')">Criar sala</button>'+
-           '<button class="btn btn-ghost" onclick="addQuestion()">+ Nova pergunta</button>';
+  if(!SUPABASE_URL || !SUPABASE_KEY){
+    body = '<div class="script pink">Retrô da Noite</div>'+
+      '<div class="sub">Falta ligar o jogo ao Supabase. Preencha SUPABASE_URL e SUPABASE_KEY no arquivo index.html.</div>';
   }
 
-  else if(S.phase === "lobby"){
+  else if(!code || missing){
+    if(!setup) setup = load("setup") || {names:NAMES.join("\n"), questions:QUESTIONS.join("\n")};
+    body =
+      '<div class="script pink">Retrô da Noite</div>'+
+      '<div class="sub">Confira quem está jogando e as categorias da noite. Um item por linha.</div>'+ err +
+      '<div class="setuplists">'+
+        '<div class="slist"><h4><label for="fNames">Quem está jogando</label></h4><textarea id="fNames" rows="9" oninput="setup.names=this.value"></textarea></div>'+
+        '<div class="slist wide"><h4><label for="fQs">Perguntas da noite</label></h4><textarea id="fQs" rows="9" oninput="setup.questions=this.value"></textarea></div>'+
+      '</div>';
+    foot = '<button class="btn btn-pink" onclick="createRoom()"'+off+'>Criar sala</button>';
+  }
+
+  else if(!st){ body = '<div class="script pulse">&#8230;</div>'; }
+
+  else if(st.phase === "lobby"){
     var j = joined();
     body =
       '<div class="kicker">Entre pelo celular</div>'+
-      '<div class="lobbygrid">'+
-        '<div>'+qrGrid()+'<div class="tiny" style="margin-top:9px">aponte a câmera</div></div>'+
+      '<div class="lobbygrid"><div>'+qr()+'</div>'+
         '<div style="display:flex;flex-direction:column;gap:7px">'+
-          '<div class="tiny">código da sala</div>'+
-          '<div class="code">'+ROOM+'</div>'+
-          '<div class="sub" style="font-size:13px">retro.noite/'+ROOM.toLowerCase()+'</div>'+
-        '</div>'+
-      '</div>'+
-      '<div class="chips">'+
-        S.people.map(function(p){
-          return '<div class="chip'+(p.joined?"":" ghost")+'">'+(p.joined?"&#10047;":"&#9675;")+' '+p.name+'</div>';
-        }).join("")+
-      '</div>'+
-      '<div class="tiny">'+j.length+' de '+S.people.length+' já entraram</div>';
-    foot = '<button class="btn btn-pink" onclick="go(\'question\')"'+(j.length?"":" disabled")+'>Começar o jogo</button>'+
-           '<button class="btn btn-ghost" onclick="go(\'setup\')">Voltar</button>';
+          '<div class="tiny">código da sala</div><div class="code">'+esc(code)+'</div>'+
+          '<div class="sub link">'+esc(roomLink())+'</div></div></div>'+
+      '<div class="chips">'+st.players.map(function(p){
+        return '<div class="chip'+(p.joined?"":" ghost")+'">'+(p.joined?"&#10047;":"&#9675;")+' '+esc(p.name)+'</div>';
+      }).join("")+'</div>'+
+      '<div class="tiny">'+j.length+' de '+st.players.length+' já entraram</div>'+err;
+    foot = '<button class="btn btn-pink" onclick="hostDo(\'start\')"'+(j.length?off:" disabled")+'>Começar o jogo</button>'+
+      '<button class="btn btn-ghost" onclick="addQuestion()"'+off+'>+ Nova pergunta</button>'+
+      '<button class="btn btn-ghost" onclick="freeName()"'+off+'>Liberar nome</button>'+
+      '<button class="btn btn-ghost" onclick="newRoom()"'+off+'>Outra sala</button>';
   }
 
-  else if(S.phase === "question"){
-    var n = nVotes(q().id), total = joined().length;
+  else if(st.phase === "question"){
+    var n = st.question.voted, total = joined().length;
     body =
-      '<div class="kicker">Categoria '+(S.qi+1)+' de '+S.questions.length+'</div>'+
-      '<div class="qtext">'+esc(q().text)+'</div>'+
-      '<div class="glasses">'+
-        joined().map(function(_,i){ return '<span class="'+(i<n?"on":"")+'">&#127864;</span>'; }).join("")+
-      '</div>'+
+      '<div class="kicker">Categoria '+(st.idx+1)+' de '+st.total+'</div>'+
+      '<div class="qtext">'+esc(st.question.text)+'</div>'+
+      '<div class="glasses">'+joined().map(function(_,i){ return '<span class="'+(i<n?"on":"")+'">&#127864;</span>'; }).join("")+'</div>'+
       '<div class="counter">'+n+' de '+total+' já votaram</div>'+
-      '<div class="sub">Vote no seu celular. Ninguém vê nada até todas responderem.</div>';
+      '<div class="sub">Vote no seu celular. Ninguém vê nada até todas responderem.</div>'+err;
     foot =
-      '<button class="btn btn-gold" onclick="forceReveal()"'+(n?"":" disabled")+'>Revelar agora</button>'+
-      '<button class="btn btn-ghost" onclick="skip()">Pular pergunta</button>'+
-      '<button class="btn btn-ghost" onclick="addQuestion()">+ Nova pergunta</button>';
+      '<button class="btn btn-gold" onclick="hostDo(\'reveal\')"'+(n?off:" disabled")+'>Revelar agora</button>'+
+      '<button class="btn btn-ghost" onclick="hostDo(\'skip\')"'+off+'>Pular pergunta</button>'+
+      '<button class="btn btn-ghost" onclick="addQuestion()"'+off+'>+ Nova pergunta</button>'+
+      '<button class="btn btn-ghost" onclick="freeName()"'+off+'>Liberar nome</button>';
   }
 
-  else if(S.phase === "suspense"){
-    extra = '<div class="sweep"></div>';
+  else if(suspense()){
+    sweep = true;
     body = '<div class="kicker">e a vencedora é</div><div class="script pulse">&#8230;</div>';
   }
 
-  else if(S.phase === "reveal"){
-    var w = winners(q().id), t = tally(q().id), top = t[0] ? t[0].n : 0;
-    var notes = S.notes[q().id] || [];
-    extra = confetti();
+  else if(st.phase === "reveal"){
+    var t = st.result || [], w = winners(t), top = t.length ? t[0].n : 0, notes = st.notes || [];
+    party = true;
     body =
-      '<div class="kicker">'+esc(q().text)+'</div>'+
-      '<div class="winners">'+
-        (w.length ? w.map(function(x){
-          return '<div class="winner"><div class="crown">&#128081;</div><div class="nm">'+x.name+'</div></div>';
-        }).join("") : '<div class="sub">Ninguém votou nessa.</div>')+
-      '</div>'+
+      '<div class="kicker">'+esc(st.question.text)+'</div>'+
+      '<div class="winners">'+(w.length ? w.map(function(x){
+        return '<div class="winner"><div class="crown">&#128081;</div><div class="nm">'+esc(x.name)+'</div></div>';
+      }).join("") : '<div class="sub">Ninguém votou nessa.</div>')+'</div>'+
       (w.length>1 ? '<div class="tiny">empate &mdash; todas levam a coroa</div>' : "")+
-      '<div class="bars">'+
-        t.filter(function(x){ return x.n>0; }).map(function(x){
-          return '<div class="bar'+(x.n===top?" w":"")+'"><span class="nmx">'+x.name+'</span>'+
-            '<span class="track"><i class="fill" style="width:'+(top? (x.n/top*100):0)+'%"></i></span>'+
-            '<span>'+x.n+'</span></div>';
-        }).join("")+
-      '</div>'+
+      '<div class="bars">'+t.map(function(x){
+        return '<div class="bar'+(x.n===top?" w":"")+'"><span class="nmx">'+esc(x.name)+'</span>'+
+          '<span class="track"><i class="fill" style="display:block;width:'+(x.n/top*100)+'%"></i></span><span>'+x.n+'</span></div>';
+      }).join("")+'</div>'+
       (notes.length ? '<div class="mural">'+notes.map(noteCard).join("")+'</div>'
-                    : '<div class="tiny">sem justificativas nesta rodada</div>');
-    foot = S.qi < S.questions.length-1
-      ? '<button class="btn btn-pink" onclick="next()">Próxima pergunta &#8594;</button>'
-      : '<button class="btn btn-gold" onclick="go(\'final\')">Ver a retrospectiva &#10047;</button>';
-  }
-
-  else if(S.phase === "final"){
-    extra = confetti();
-    var cards = S.questions.map(function(qq,i){
-      var w = winners(qq.id);
-      if(!w.length) return "";
-      return '<div class="rcard"><div class="cat">'+esc(qq.text)+'</div><div class="win">'+
-        w.map(function(x){ return x.name; }).join(" &amp; ")+'</div></div>';
-    }).join("");
-    var allNotes = [];
-    S.questions.forEach(function(qq){ allNotes = allNotes.concat(S.notes[qq.id] || []); });
-    body =
-      '<div class="kicker">Girls Night &middot; 2026</div>'+
-      '<div class="script pink" style="font-size:clamp(38px,6vw,76px)">A nossa retrospectiva</div>'+
-      (cards ? '<div class="retro">'+cards+'</div>' : '<div class="sub">Joguem primeiro &#128522;</div>')+
-      (allNotes.length ? '<div class="mural" style="margin-top:6px">'+allNotes.slice(-6).map(noteCard).join("")+'</div>' : "");
-    foot = '<button class="btn btn-ghost" onclick="doReset()">Recomeçar</button>';
-  }
-
-  tv.innerHTML = decor() + extra + '<div class="tvbody">'+body+'</div><div class="tvfoot">'+foot+'</div>';
-}
-
-/* ============================== CELULAR ============================== */
-function renderPhone(){
-  var ph = document.getElementById("ph"), html = "", center = true;
-
-  if(!S.me){
-    html =
-      '<div class="bow">&#127872;</div>'+
-      '<div class="pscript">Retrô<br>da Noite</div>'+
-      '<div class="pwave"></div>'+
-      '<div class="psub">Toque no seu nome para entrar. Sem cadastro, sem senha.</div>'+
-      '<div class="pgrid" style="width:100%;margin-top:4px">'+
-        S.people.map(function(p){
-          return '<button class="pname" onclick="joinAs(\''+p.id+'\')"'+(p.joined?" disabled":"")+'>'+
-            p.name+(p.joined?" &#10003;":"")+'</button>';
-        }).join("")+
-      '</div>'+
-      '<div class="note-sm">Sala '+ROOM+'</div>';
-  }
-
-  else if(S.phase === "setup" || S.phase === "lobby"){
-    html =
-      '<div class="bow">&#10047;</div>'+
-      '<div class="pscript">Oi, '+person(S.me).name+'!</div>'+
-      '<div class="psub">Você está na sala.<br>A primeira pergunta aparece quando a anfitriã começar.</div>'+
-      '<div class="pwave"></div>'+
-      '<div class="note-sm pulse">esperando&#8230;</div>';
-  }
-
-  else if(S.phase === "question" && !iVoted()){
-    center = false;
-    var d = S.draft;
-    html =
-      '<div class="ptop">Categoria '+(S.qi+1)+' de '+S.questions.length+'</div>'+
-      '<div class="pq">'+esc(q().text)+'</div>'+
-      '<div class="pgrid">'+
-        S.people.map(function(p){
-          return '<button class="pname'+(d.target===p.id?" sel":"")+'" onclick="pick(\''+p.id+'\')">'+p.name+'</button>';
-        }).join("")+
-      '</div>'+
-      (d.target ? (
-        '<div class="psub" style="margin-top:2px">Quer justificar? (opcional)</div>'+
-        '<textarea id="just" placeholder="Porque ela&#8230;" oninput="S.draft.text=this.value">'+esc(d.text)+'</textarea>'+
-        '<div class="toggle">'+
-          '<button class="'+(!d.anon?"on":"")+'" onclick="setAnon(false)">&#10047; Com meu nome</button>'+
-          '<button class="'+(d.anon?"on anon":"")+'" onclick="setAnon(true)">&#9733; Anônima</button>'+
-        '</div>'+
-        '<div class="note-sm">'+(d.anon
-          ? "Nem a anfitriã descobre: seu nome não é gravado junto."
-          : "Vai aparecer na TV assinado por você.")+'</div>'+
-        (d.sending ? '<div class="prog"><i style="width:'+d.sending+'%"></i></div>' : "")+
-        '<button class="pbtn" onclick="send()"'+(d.sending?" disabled":"")+'>'+
-          (d.sending ? "Enviando&#8230; "+d.sending+"%" : "Enviar meu voto")+'</button>'
-      ) : '<div class="note-sm" style="margin-top:auto">Escolha um nome para continuar</div>');
-  }
-
-  else if(S.phase === "question" && iVoted()){
-    html =
-      '<div class="bow pulse">&#127870;</div>'+
-      '<div class="pscript">Votado!</div>'+
-      '<div class="pwave"></div>'+
-      '<div class="psub">Seu voto está guardado.<br>Olhe para a TV &#8212; a revelação sai quando todas responderem.</div>'+
-      '<div class="note-sm pulse">'+nVotes(q().id)+' de '+joined().length+' já votaram</div>';
-  }
-
-  else if(S.phase === "suspense" || S.phase === "reveal"){
-    var w = winners(q().id);
-    html =
-      '<div class="bow">&#128081;</div>'+
-      '<div class="psub">'+esc(q().text)+'</div>'+
-      (S.phase === "reveal" && w.length
-        ? '<div class="pscript">'+w.map(function(x){ return x.name; }).join("<br>")+'</div>'
-        : '<div class="pscript pulse">&#8230;</div>')+
-      '<div class="pwave"></div>'+
-      '<div class="note-sm">Olhe para a tela grande &#10047;</div>';
+                    : '<div class="tiny">sem justificativas nesta rodada</div>')+err;
+    foot = st.idx < st.total-1
+      ? '<button class="btn btn-pink" onclick="hostDo(\'next\')"'+off+'>Próxima pergunta &#8594;</button>'
+      : '<button class="btn btn-gold" onclick="hostDo(\'final\')"'+off+'>Ver a retrospectiva &#10047;</button>';
+    foot += '<button class="btn btn-ghost" onclick="addQuestion()"'+off+'>+ Nova pergunta</button>';
   }
 
   else {
+    party = true;
+    var cards = (st.retro || []).map(function(x){
+      var w = winners(x.result);
+      return w.length ? '<div class="rcard"><div class="cat">'+esc(x.text)+'</div><div class="win">'+
+        w.map(function(y){ return esc(y.name); }).join(" &amp; ")+'</div></div>' : "";
+    }).join("");
+    body =
+      '<div class="script pink" style="font-size:clamp(38px,6vw,76px)">A nossa retrospectiva</div>'+
+      (cards ? '<div class="retro">'+cards+'</div>' : '<div class="sub">Nenhuma pergunta foi votada.</div>')+
+      (st.notes && st.notes.length ? '<div class="mural" style="margin-top:6px">'+st.notes.slice(-6).map(noteCard).join("")+'</div>' : "")+err;
+    foot = '<button class="btn btn-ghost" onclick="newRoom()"'+off+'>Nova sala</button>';
+  }
+
+  var html = '<div class="tvbody">'+body+'</div><div class="tvfoot">'+foot+'</div>';
+  if(html === lastTV) return;                        /* nada mudou: não reinicia as animações */
+  var sameParty = party && lastTV.replace(/ disabled/g,"") === html.replace(/ disabled/g,"");
+  lastTV = html;
+  var tv = document.getElementById("tv");
+  if(sameParty){ tv.querySelector(".tvfoot").innerHTML = foot; return; }
+  tv.innerHTML = decor() + (sweep ? '<div class="sweep"></div>' : "") + (party ? confetti() : "") + html;
+  if(document.getElementById("fNames")){
+    document.getElementById("fNames").value = setup.names;
+    document.getElementById("fQs").value = setup.questions;
+  }
+}
+
+/* ============================== CELULAR ============================== */
+var lastPh = "";
+function renderPhone(){
+  var html = "", center = true, off = busy ? " disabled" : "";
+  var err = erro ? '<div class="erro">'+esc(erro)+'</div>' : "";
+  var mine = st && me ? st.players.filter(function(p){ return p.id === me; })[0] : null;
+
+  if(!SUPABASE_URL || !SUPABASE_KEY){
+    html = '<div class="pscript">Quase lá</div><div class="psub">O jogo ainda não foi ligado ao Supabase.</div>';
+  }
+  else if(missing){
+    html = '<div class="pscript">Ué&#8230;</div><div class="psub">Não encontrei a sala '+esc(code)+'. Confira o código na TV.</div>';
+  }
+  else if(!st){ html = '<div class="pscript pulse">&#8230;</div>'; }
+
+  else if(!mine){
     html =
-      '<div class="bow">&#10047;</div>'+
-      '<div class="pscript">Que noite!</div>'+
+      '<div class="bow">&#127872;</div><div class="pscript">Retrô<br>da Noite</div><div class="pwave"></div>'+
+      '<div class="psub">Toque no seu nome para entrar. Sem cadastro, sem senha.</div>'+err+
+      '<div class="pgrid" style="width:100%;margin-top:4px">'+st.players.map(function(p){
+        return '<button class="pname" onclick="joinAs(\''+p.id+'\')"'+(p.joined?" disabled":off)+'>'+esc(p.name)+(p.joined?" &#10003;":"")+'</button>';
+      }).join("")+'</div><div class="note-sm">Sala '+esc(code)+'</div>';
+  }
+
+  else if(st.phase === "lobby"){
+    html =
+      '<div class="bow">&#10047;</div><div class="pscript">Oi, '+esc(mine.name)+'!</div>'+
+      '<div class="psub">Você está na sala.<br>A primeira pergunta aparece quando a anfitriã começar.</div>'+
+      '<div class="pwave"></div><div class="note-sm pulse">esperando&#8230;</div>'+
+      '<button class="plink" onclick="leave()">Não sou '+esc(mine.name)+'</button>';
+  }
+
+  else if(st.phase === "question" && !st.my_vote){
+    center = false;
+    html =
+      '<div class="ptop">Categoria '+(st.idx+1)+' de '+st.total+'</div>'+
+      '<div class="pq">'+esc(st.question.text)+'</div>'+
+      '<div class="pgrid">'+st.players.map(function(p){
+        return '<button class="pname'+(draft.target===p.id?" sel":"")+'" onclick="pick(\''+p.id+'\')"'+off+'>'+esc(p.name)+'</button>';
+      }).join("")+'</div>'+
+      (draft.target ? (
+        '<label class="psub" for="just" style="margin-top:2px">Quer justificar? (opcional)</label>'+
+        '<textarea id="just" maxlength="500" placeholder="Porque ela&#8230;" oninput="draft.text=this.value"></textarea>'+
+        '<div class="toggle">'+
+          '<button class="'+(!draft.anon?"on":"")+'" onclick="setAnon(false)">&#10047; Com meu nome</button>'+
+          '<button class="'+(draft.anon?"on anon":"")+'" onclick="setAnon(true)">&#9733; Anônima</button></div>'+
+        '<div class="note-sm">'+(draft.anon
+          ? "Seu nome não é gravado junto com o recado."
+          : "Vai aparecer na TV assinado por você.")+'</div>'+err+
+        '<button class="pbtn" onclick="send()"'+off+'>'+(busy ? "Enviando&#8230;" : "Enviar meu voto")+'</button>'
+      ) : err+'<div class="note-sm" style="margin-top:auto">Escolha um nome para continuar</div>');
+  }
+
+  else if(st.phase === "question"){
+    html =
+      '<div class="bow pulse">&#127870;</div><div class="pscript">Votado!</div><div class="pwave"></div>'+
+      '<div class="psub">Seu voto está guardado.<br>Olhe para a TV &#8212; a revelação sai quando todas responderem.</div>'+
+      '<div class="note-sm">'+st.question.voted+' de '+joined().length+' já votaram</div>';
+  }
+
+  else if(st.phase === "reveal"){
+    var w = winners(st.result);
+    html =
+      '<div class="bow">&#128081;</div><div class="psub">'+esc(st.question.text)+'</div>'+
+      (suspense() ? '<div class="pscript pulse">&#8230;</div>'
+        : '<div class="pscript">'+(w.map(function(x){ return esc(x.name); }).join("<br>") || "Ninguém")+'</div>')+
+      '<div class="pwave"></div><div class="note-sm">Olhe para a tela grande &#10047;</div>';
+  }
+
+  else {
+    html = '<div class="bow">&#10047;</div><div class="pscript">Que noite!</div>'+
       '<div class="psub">A retrospectiva está passando na TV.</div>';
   }
 
+  if(html === lastPh) return;                        /* não fecha o teclado de quem está digitando */
+  lastPh = html;
+  var ph = document.getElementById("ph");
   ph.className = "pbody" + (center ? " center" : "");
   ph.innerHTML = html;
+  var ta = document.getElementById("just");
+  if(ta) ta.value = draft.text;
 }
 
 /* ============================== AÇÕES ============================== */
-function render(){ renderTV(); renderPhone(); }
+function render(){ if(isPhone) renderPhone(); else renderTV(); }
 
-function go(phase){
-  if(phase === "lobby" && !joined().length) simJoin(4);
-  if(phase === "question" && S.phase !== "question"){ S.draft = newDraft(); }
-  if(phase === "reveal" && !nVotes(q().id)) simVotes();
-  S.phase = phase; render();
-}
-function joinAs(id){ person(id).joined = true; S.me = id; render(); }
-function pick(id){ S.draft.target = id; renderPhone(); }
-function setAnon(v){ S.draft.anon = v; renderPhone(); }
-
-function send(){
-  var d = S.draft;
-  if(!d.target) return;
-  d.sending = 5; renderPhone();
-  var step = 32;
-  var t = setInterval(function(){
-    d.sending = Math.min(100, d.sending + step);
-    renderPhone();
-    if(d.sending >= 100){
-      clearInterval(t);
-      commit();
-    }
-  }, 180);
-}
-function commit(){
-  var d = S.draft, qid = q().id;
-  S.votes[qid][S.me] = d.target;                 /* voto: privado, só entra na contagem */
-  if(d.text){
-    S.notes[qid].push({                          /* justificativa anônima nasce sem autora */
-      author: d.anon ? null : person(S.me).name,
-      anon: d.anon, text: d.text
-    });
-  }
-  S.draft = newDraft();
-  render();
-  checkAll();
-}
-function checkAll(){
-  if(S.phase !== "question") return;
-  var total = joined().length;
-  if(total && nVotes(q().id) >= total) setTimeout(forceReveal, 700);
-}
-function forceReveal(){
-  if(S.phase !== "question") return;
-  S.phase = "suspense"; render();
-  setTimeout(function(){ if(S.phase === "suspense"){ S.phase = "reveal"; render(); } }, 2200);
-}
-function next(){
-  if(S.qi < S.questions.length - 1){ S.qi++; S.draft = newDraft(); S.phase = "question"; }
-  else S.phase = "final";
-  render();
-}
-function skip(){ next(); }
-function addQuestion(){
-  var t = prompt("Nova pergunta para a noite:");
-  if(!t) return;
-  var id = "q" + Date.now();
-  S.questions.splice(S.qi + 1, 0, {id:id, text:t});
-  S.votes[id] = {}; S.notes[id] = [];
-  render();
-}
-
-/* --------- simulações do protótipo --------- */
-function simJoin(k){
-  var left = S.people.filter(function(p){ return !p.joined; });
-  left.slice(0, k || left.length).forEach(function(p){ p.joined = true; });
-  render();
-}
-function simVotes(){
-  if(!joined().length) simJoin();
-  var qid = q().id, j = joined();
-  j.forEach(function(p, i){
-    if(p.id === S.me) return;
-    if(S.votes[qid][p.id] !== undefined) return;
-    var target = j[(i * 3 + 1 + S.qi) % j.length];
-    if(target.id === p.id) target = j[(i + 2) % j.length];
-    S.votes[qid][p.id] = target.id;
-    if(i % 2 === 0){
-      S.notes[qid].push({
-        author: i % 4 === 0 ? null : p.name,
-        anon: i % 4 === 0,
-        text: SIM_NOTES[(i + S.qi) % SIM_NOTES.length]
-      });
-    }
+function lines(s){
+  var seen = {};
+  return s.split("\n").map(function(x){ return x.trim(); }).filter(function(x){
+    var k = x.toLowerCase();
+    if(!x || seen[k]) return false;
+    return seen[k] = true;
   });
-  render();
-  checkAll();
 }
-function doReset(){ reset(); render(); }
+function createRoom(){
+  var names = lines(setup.names), qs = lines(setup.questions);
+  save("setup", setup);
+  act(function(){
+    return rpc("create_room", {p_title:"Retrô da Noite", p_names:names, p_questions:qs}).then(function(r){
+      host = {code:r[0].room_code, secret:r[0].host_secret};
+      save("host", host);
+      code = host.code; st = null; missing = false;
+    });
+  });
+}
+function newRoom(){
+  if(!confirm("Sair desta sala e criar outra? Não dá para voltar a esta.")) return;
+  save("host", null);
+  host = null; code = null; st = null; missing = false; erro = ""; seq++;
+  render();
+}
+function addQuestion(){
+  var t = prompt("Nova pergunta (entra no fim da lista):");
+  if(t && t.trim()) hostDo("add", t);
+}
+function freeName(){
+  var t = prompt("Qual nome liberar? A pessoa poderá entrar de novo por outro celular.");
+  if(t && t.trim()) hostDo("free", t);
+}
+function joinAs(id){
+  act(function(){
+    return rpc("join_room", {p_code:code, p_player:id, p_device:DEVICE}).then(function(){ me = id; save("me."+code, id); });
+  });
+}
+function leave(){ me = null; save("me."+code, null); render(); }
+function pick(id){ draft.target = id; renderPhone(); }
+function setAnon(v){ draft.anon = v; renderPhone(); }
+function send(){
+  if(!draft.target) return;
+  act(function(){
+    return rpc("cast_vote", {p_code:code, p_player:me, p_device:DEVICE, p_question:st.question.id,
+      p_target:draft.target, p_note:draft.text, p_anon:draft.anon});
+  });
+}
 
-/* --------- barra do protótipo --------- */
-document.querySelectorAll("[data-go]").forEach(function(b){
-  b.onclick = function(){ go(b.dataset.go); };
-});
-document.querySelectorAll("[data-view]").forEach(function(b){
-  b.onclick = function(){
-    document.querySelectorAll("[data-view]").forEach(function(x){ x.classList.remove("on"); });
-    b.classList.add("on");
-    var v = b.dataset.view;
-    document.getElementById("tvwrap").classList.toggle("hide", v === "phone");
-    document.getElementById("phonewrap").classList.toggle("hide", v === "tv");
-  };
-});
-document.getElementById("simJoin").onclick = function(){ simJoin(); };
-document.getElementById("simVotes").onclick = function(){ simVotes(); };
-document.getElementById("resetBtn").onclick = doReset;
-
-reset();
+document.body.className = isPhone ? "is-phone" : "is-tv";
 render();
+if(SUPABASE_URL && SUPABASE_KEY) refresh(); else code = null;
 </script>
 </body>
 </html>

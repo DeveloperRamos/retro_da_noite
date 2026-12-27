@@ -4,14 +4,13 @@
 --  Pode rodar mais de uma vez sem quebrar nada.
 --
 --  Princípio de privacidade deste esquema:
---  a tabela `votes` NÃO tem política de leitura. Nenhum celular, nem o da
---  anfitriã, consegue ler quem votou em quem — nem usando a chave pública.
---  As contagens saem de funções no servidor. Justificativas anônimas são
---  gravadas com author_name = NULL desde a origem: a autora nunca existe
---  no banco, então não há o que vazar.
+--  nenhuma tabela pode ser lida ou escrita direto pela internet. A página
+--  só conversa com as funções lá embaixo, e a única que devolve dados
+--  (room_state) exige o código da sala e nunca conta quem votou em quem.
+--  Justificativas anônimas são gravadas com author_name = NULL.
+--  Atenção: quem é dona do projeto Supabase consegue abrir a tabela
+--  `votes` pelo painel. Isso vale para qualquer banco de dados.
 -- =====================================================================
-
-create extension if not exists pgcrypto;
 
 -- ------------------------------------------------------------------ --
 --  TABELAS
@@ -63,7 +62,7 @@ create table if not exists notes (
   id          uuid primary key default gen_random_uuid(),
   room        text not null references rooms(code) on delete cascade,
   question_id uuid not null references questions(id) on delete cascade,
-  author_name text,                                   -- NULL = anônima, de verdade
+  author_name text,                                   -- NULL = anônima
   anon        boolean not null default false,
   text        text not null,
   created_at  timestamptz not null default now()
@@ -71,8 +70,7 @@ create table if not exists notes (
 
 -- ------------------------------------------------------------------ --
 --  SEGURANÇA
---  Tudo com RLS ligado. Nenhuma tabela aceita escrita direta:
---  todo INSERT/UPDATE passa pelas funções lá embaixo.
+--  RLS ligado e nenhuma política: ninguém lê nem escreve direto.
 -- ------------------------------------------------------------------ --
 alter table rooms        enable row level security;
 alter table room_secrets enable row level security;
@@ -81,21 +79,13 @@ alter table questions    enable row level security;
 alter table votes        enable row level security;
 alter table notes        enable row level security;
 
+-- políticas de uma versão anterior deste arquivo
 drop policy if exists "ler sala"      on rooms;
 drop policy if exists "ler jogadoras" on players;
 drop policy if exists "ler perguntas" on questions;
 drop policy if exists "ler recados"   on notes;
 
-create policy "ler sala"      on rooms     for select using (true);
-create policy "ler jogadoras" on players   for select using (true);
-create policy "ler perguntas" on questions for select using (true);
-
--- justificativas só ficam legíveis depois que a anfitriã revela
-create policy "ler recados" on notes for select using (
-  exists (select 1 from rooms r where r.code = notes.room and r.phase in ('reveal','final'))
-);
-
--- votes e room_secrets: nenhuma política = ninguém lê. É proposital.
+revoke all on rooms, room_secrets, players, questions, votes, notes from anon, authenticated;
 
 -- ------------------------------------------------------------------ --
 --  FUNÇÕES
@@ -107,9 +97,12 @@ returns void
 language plpgsql security definer set search_path = public as $$
 declare v_q uuid; v_res jsonb;
 begin
+  -- trava a sala: nenhum voto entra no meio da contagem
+  perform 1 from rooms where code = p_code for update;
+
   select q.id into v_q
     from questions q join rooms r on r.code = q.room
-   where q.room = p_code and q.idx = r.current_idx;
+   where q.room = p_code and q.idx = r.current_idx and r.phase = 'question';
   if v_q is null then return; end if;
 
   select coalesce(jsonb_agg(to_jsonb(x) order by x.n desc, x.name), '[]'::jsonb)
@@ -117,10 +110,9 @@ begin
     from (
       select p.name, count(v.id)::int as n
         from players p
-        left join votes v on v.target = p.id and v.question_id = v_q
-       where p.room = p_code and p.joined
+        join votes v on v.target = p.id and v.question_id = v_q
+       where p.room = p_code
        group by p.name
-      having count(v.id) > 0
     ) x;
 
   update questions set result = v_res where id = v_q;
@@ -131,7 +123,9 @@ end $$;
 create or replace function create_room(p_title text, p_names text[], p_questions text[])
 returns table(room_code text, host_secret text)
 language plpgsql security definer set search_path = public as $$
-declare v_code text; v_secret text; i int;
+declare
+  c_letras constant text := 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';  -- sem I, O, 0 e 1
+  v_code text; v_secret text; v_bytes bytea; i int;
 begin
   if coalesce(array_length(p_names, 1), 0) < 2 then
     raise exception 'POUCAS_JOGADORAS';
@@ -139,39 +133,96 @@ begin
   if coalesce(array_length(p_questions, 1), 0) < 1 then
     raise exception 'SEM_PERGUNTAS';
   end if;
+  if array_length(p_names, 1) > 40 or array_length(p_questions, 1) > 60 then
+    raise exception 'LISTA_GRANDE_DEMAIS';
+  end if;
 
   loop
-    v_code := upper(substr(replace(encode(gen_random_bytes(8), 'base64'), '/', ''), 1, 5));
-    exit when v_code ~ '^[A-Z0-9]{5}$'
-          and not exists (select 1 from rooms r where r.code = v_code);
+    v_bytes := uuid_send(gen_random_uuid());
+    v_code := '';
+    for i in 0 .. 4 loop
+      v_code := v_code || substr(c_letras, (get_byte(v_bytes, i) % 32) + 1, 1);
+    end loop;
+    exit when not exists (select 1 from rooms r where r.code = v_code);
   end loop;
 
-  v_secret := encode(gen_random_bytes(18), 'hex');
+  v_secret := replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '');
 
   insert into rooms (code, title)
-       values (v_code, coalesce(nullif(btrim(p_title), ''), 'Retrô da Noite'));
+       values (v_code, left(coalesce(nullif(btrim(p_title), ''), 'Retrô da Noite'), 80));
   insert into room_secrets (code, secret) values (v_code, v_secret);
 
   for i in 1 .. array_length(p_names, 1) loop
-    insert into players (room, name) values (v_code, btrim(p_names[i]));
+    insert into players (room, name) values (v_code, left(btrim(p_names[i]), 40));
   end loop;
 
   for i in 1 .. array_length(p_questions, 1) loop
-    insert into questions (room, idx, text) values (v_code, i - 1, btrim(p_questions[i]));
+    insert into questions (room, idx, text) values (v_code, i - 1, left(btrim(p_questions[i]), 200));
   end loop;
 
   return query select v_code, v_secret;
+end $$;
+
+-- tudo o que as telas precisam saber, numa chamada só.
+-- placar e justificativas só aparecem depois da revelação.
+create or replace function room_state(p_code text, p_player uuid default null, p_device text default null)
+returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare r rooms; v_q questions; v_me boolean; v_open boolean;
+begin
+  select * into r from rooms where code = p_code;
+  if not found then return null; end if;
+  select * into v_q from questions where room = p_code and idx = r.current_idx;
+  v_me := exists (select 1 from players
+                   where id = p_player and room = p_code and device = p_device);
+  v_open := r.phase in ('reveal', 'final');
+
+  return jsonb_build_object(
+    'code',  r.code,
+    'title', r.title,
+    'phase', r.phase,
+    'idx',   r.current_idx,
+    'total', (select count(*) from questions where room = p_code),
+    'players', (select coalesce(jsonb_agg(jsonb_build_object(
+                  'id', p.id, 'name', p.name, 'joined', p.joined) order by p.name), '[]'::jsonb)
+                  from players p where p.room = p_code),
+    'question', jsonb_build_object('id', v_q.id, 'text', v_q.text, 'voted', v_q.voted_count),
+    'result', case when v_open then v_q.result end,
+    'notes', case when v_open then (
+        select coalesce(jsonb_agg(jsonb_build_object(
+                 'author', n.author_name, 'anon', n.anon, 'text', n.text) order by n.id), '[]'::jsonb)
+          from notes n join questions q on q.id = n.question_id
+         where n.room = p_code and q.result is not null
+           and (r.phase = 'final' or n.question_id = v_q.id)) end,
+    'retro', case when r.phase = 'final' then (
+        select coalesce(jsonb_agg(jsonb_build_object(
+                 'text', q.text, 'result', q.result) order by q.idx), '[]'::jsonb)
+          from questions q where q.room = p_code and q.result is not null) end,
+    'me', v_me,
+    'my_vote', v_me and exists (select 1 from votes
+                                 where question_id = v_q.id and voter = p_player)
+  );
 end $$;
 
 -- participante escolhe o próprio nome; o aparelho fica "dono" daquele nome
 create or replace function join_room(p_code text, p_player uuid, p_device text)
 returns uuid
 language plpgsql security definer set search_path = public as $$
-declare v_dev text;
+declare v_dev text; v_phase text;
 begin
+  if coalesce(length(p_device), 0) < 16 then raise exception 'DISPOSITIVO_INVALIDO'; end if;
+  select phase into v_phase from rooms where code = p_code for update;
+
   select device into v_dev from players where id = p_player and room = p_code;
   if not found then raise exception 'JOGADORA_INEXISTENTE'; end if;
   if v_dev is not null and v_dev <> p_device then raise exception 'NOME_OCUPADO'; end if;
+
+  -- um aparelho, um nome. No lobby dá para trocar; depois, não.
+  if exists (select 1 from players where room = p_code and device = p_device and id <> p_player) then
+    if v_phase <> 'lobby' then raise exception 'JA_ENTROU'; end if;
+    update players set device = null, joined = false
+     where room = p_code and device = p_device and id <> p_player;
+  end if;
 
   update players
      set device = p_device, joined = true, joined_at = coalesce(joined_at, now())
@@ -188,23 +239,29 @@ returns void
 language plpgsql security definer set search_path = public as $$
 declare v_name text; v_total int; v_count int; v_phase text; v_idx int; v_qidx int;
 begin
+  select phase, current_idx into v_phase, v_idx from rooms where code = p_code for update;
+
   select name into v_name
     from players where id = p_player and room = p_code and device = p_device;
   if v_name is null then raise exception 'DISPOSITIVO_INVALIDO'; end if;
 
-  select phase, current_idx into v_phase, v_idx from rooms where code = p_code;
   select idx into v_qidx from questions where id = p_question and room = p_code;
-  if v_phase <> 'question' or v_qidx is distinct from v_idx then
+  if v_phase is distinct from 'question' or v_qidx is distinct from v_idx then
     raise exception 'FORA_DE_HORA';
+  end if;
+  if not exists (select 1 from players where id = p_target and room = p_code) then
+    raise exception 'JOGADORA_INEXISTENTE';
   end if;
 
   insert into votes (room, question_id, voter, target)
-       values (p_code, p_question, p_player, p_target);
+       values (p_code, p_question, p_player, p_target)
+  on conflict (question_id, voter) do nothing;
+  if not found then return; end if;                   -- reenvio do mesmo voto: ignora
 
   if p_note is not null and length(btrim(p_note)) > 0 then
     insert into notes (room, question_id, author_name, anon, text)
          values (p_code, p_question,
-                 case when p_anon then null else v_name end,   -- anônima nasce sem autora
+                 case when coalesce(p_anon, false) then null else v_name end,
                  coalesce(p_anon, false),
                  left(btrim(p_note), 500));
   end if;
@@ -228,15 +285,20 @@ begin
   if not exists (select 1 from room_secrets where code = p_code and secret = p_secret) then
     raise exception 'NAO_AUTORIZADO';
   end if;
+  perform 1 from rooms where code = p_code for update;
 
   if p_action = 'start' then
-    update rooms set phase = 'question', current_idx = 0 where code = p_code;
+    update rooms set phase = 'question', current_idx = 0 where code = p_code and phase = 'lobby';
 
   elsif p_action = 'reveal' then
     perform do_reveal(p_code);
 
   elsif p_action in ('next', 'skip') then
-    select current_idx into v_idx from rooms     where code = p_code;
+    -- 'next' só vale na revelação e 'skip' só na votação: toque duplo ou
+    -- último voto chegando junto não faz perder um resultado
+    select current_idx into v_idx from rooms
+     where code = p_code and phase = case p_action when 'next' then 'reveal' else 'question' end;
+    if not found then return; end if;
     select max(idx)    into v_max from questions where room = p_code;
     if v_idx >= v_max then
       update rooms set phase = 'final' where code = p_code;
@@ -247,37 +309,28 @@ begin
   elsif p_action = 'add' then
     if coalesce(btrim(p_text), '') = '' then return; end if;
     select coalesce(max(idx), -1) into v_max from questions where room = p_code;
-    insert into questions (room, idx, text) values (p_code, v_max + 1, btrim(p_text));
+    insert into questions (room, idx, text) values (p_code, v_max + 1, left(btrim(p_text), 200));
+
+  elsif p_action = 'free' then                        -- libera um nome preso em outro aparelho
+    update players set device = null, joined = false
+     where room = p_code and lower(name) = lower(btrim(p_text));
+    if not found then raise exception 'JOGADORA_INEXISTENTE'; end if;
 
   elsif p_action = 'final' then
     update rooms set phase = 'final' where code = p_code;
-
-  elsif p_action = 'lobby' then
-    update rooms set phase = 'lobby' where code = p_code;
   end if;
 end $$;
 
 -- ------------------------------------------------------------------ --
 --  PERMISSÕES
 -- ------------------------------------------------------------------ --
-revoke execute on function do_reveal(text) from anon, authenticated;
+revoke execute on function do_reveal(text) from public, anon, authenticated;
 
 grant execute on function create_room(text, text[], text[])                        to anon, authenticated;
+grant execute on function room_state(text, uuid, text)                             to anon, authenticated;
 grant execute on function join_room(text, uuid, text)                              to anon, authenticated;
-grant execute on function cast_vote(text, uuid, text, uuid, uuid, text, boolean)    to anon, authenticated;
-grant execute on function host_action(text, text, text, text)                       to anon, authenticated;
+grant execute on function cast_vote(text, uuid, text, uuid, uuid, text, boolean)   to anon, authenticated;
+grant execute on function host_action(text, text, text, text)                      to anon, authenticated;
 
--- ------------------------------------------------------------------ --
---  TEMPO REAL (é isso que faz os celulares virarem de página sozinhos)
--- ------------------------------------------------------------------ --
-do $$
-begin
-  if not exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
-    create publication supabase_realtime;
-  end if;
-end $$;
-
-alter publication supabase_realtime add table rooms;
-alter publication supabase_realtime add table players;
-alter publication supabase_realtime add table questions;
-alter publication supabase_realtime add table notes;
+-- avisa a API do Supabase que há funções novas
+notify pgrst, 'reload schema';
