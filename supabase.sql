@@ -7,9 +7,11 @@
 --  nenhuma tabela pode ser lida ou escrita direto pela internet. A página
 --  só conversa com as funções lá embaixo, e a única que devolve dados
 --  (room_state) exige o código da sala e nunca conta quem votou em quem.
---  Justificativas anônimas são gravadas com author_name = NULL.
---  Atenção: quem é dona do projeto Supabase consegue abrir a tabela
---  `votes` pelo painel. Isso vale para qualquer banco de dados.
+--  Recados anônimos são gravados com author_name = NULL.
+--  As selfies ficam no bucket `retro-da-noite`, com nome sorteado: só quem
+--  está na sala recebe o endereço, e ninguém consegue listar os arquivos.
+--  Atenção: quem tem acesso ao painel do Supabase consegue abrir a tabela
+--  `votes`. Isso vale para qualquer banco de dados.
 -- =====================================================================
 
 -- ------------------------------------------------------------------ --
@@ -67,6 +69,18 @@ create table if not exists notes (
   text        text not null,
   created_at  timestamptz not null default now()
 );
+
+-- novidades desta versão (pode rodar por cima da anterior, nada se perde)
+alter table rooms   add column if not exists reacts jsonb   not null default '{}';  -- gritos mandados para a TV
+alter table players add column if not exists slot   int     not null default 0;     -- qual docinho a pessoa é
+alter table players add column if not exists photo  text;                           -- caminho da selfie no Storage
+alter table notes   add column if not exists fav    boolean not null default false; -- recado favorito
+
+-- salas criadas antes desta versão: cada pessoa ganha um docinho diferente
+update players p set slot = x.n
+  from (select id, row_number() over (partition by room order by name) - 1 as n,
+               max(slot) over (partition by room) as maior from players) x
+ where x.id = p.id and x.maior = 0;
 
 -- ------------------------------------------------------------------ --
 --  SEGURANÇA
@@ -153,7 +167,7 @@ begin
   insert into room_secrets (code, secret) values (v_code, v_secret);
 
   for i in 1 .. array_length(p_names, 1) loop
-    insert into players (room, name) values (v_code, left(btrim(p_names[i]), 40));
+    insert into players (room, name, slot) values (v_code, left(btrim(p_names[i]), 40), i - 1);
   end loop;
 
   for i in 1 .. array_length(p_questions, 1) loop
@@ -164,7 +178,8 @@ begin
 end $$;
 
 -- tudo o que as telas precisam saber, numa chamada só.
--- placar e justificativas só aparecem depois da revelação.
+-- placar e recados só aparecem depois da revelação, e os recados vão só
+-- para a TV: os celulares das participantes (p_player) nem recebem.
 create or replace function room_state(p_code text, p_player uuid default null, p_device text default null)
 returns jsonb
 language plpgsql stable security definer set search_path = public as $$
@@ -184,13 +199,16 @@ begin
     'idx',   r.current_idx,
     'total', (select count(*) from questions where room = p_code),
     'players', (select coalesce(jsonb_agg(jsonb_build_object(
-                  'id', p.id, 'name', p.name, 'joined', p.joined) order by p.name), '[]'::jsonb)
+                  'id', p.id, 'name', p.name, 'joined', p.joined,
+                  'slot', p.slot, 'photo', p.photo) order by p.name), '[]'::jsonb)
                   from players p where p.room = p_code),
     'question', jsonb_build_object('id', v_q.id, 'text', v_q.text, 'voted', v_q.voted_count),
     'result', case when v_open then v_q.result end,
-    'notes', case when v_open then (
+    'reacts', r.reacts,
+    'notes', case when v_open and p_player is null then (
         select coalesce(jsonb_agg(jsonb_build_object(
-                 'author', n.author_name, 'anon', n.anon, 'text', n.text) order by n.id), '[]'::jsonb)
+                 'id', n.id, 'author', n.author_name, 'anon', n.anon, 'text', n.text,
+                 'fav', n.fav, 'q', q.text) order by n.id), '[]'::jsonb)
           from notes n join questions q on q.id = n.question_id
          where n.room = p_code and q.result is not null
            and (r.phase = 'final' or n.question_id = v_q.id)) end,
@@ -220,7 +238,7 @@ begin
   -- um aparelho, um nome. No lobby dá para trocar; depois, não.
   if exists (select 1 from players where room = p_code and device = p_device and id <> p_player) then
     if v_phase <> 'lobby' then raise exception 'JA_ENTROU'; end if;
-    update players set device = null, joined = false
+    update players set device = null, joined = false, photo = null
      where room = p_code and device = p_device and id <> p_player;
   end if;
 
@@ -229,6 +247,34 @@ begin
    where id = p_player;
 
   return p_player;
+end $$;
+
+-- guarda (ou apaga, com null) a selfie de quem já entrou
+create or replace function set_photo(p_code text, p_player uuid, p_device text, p_photo text)
+returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if p_photo is not null and p_photo !~ '^[A-Z0-9]{5}/[0-9a-f]{32}\.jpg$' then
+    raise exception 'FOTO_INVALIDA';
+  end if;
+  update players set photo = p_photo
+   where id = p_player and room = p_code and device = p_device;
+  if not found then raise exception 'DISPOSITIVO_INVALIDO'; end if;
+end $$;
+
+-- gritos dos celulares na TV: guarda só a contagem, nunca quem mandou
+create or replace function react(p_code text, p_player uuid, p_device text, p_kind text, p_n int)
+returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if p_kind is null or p_kind not in ('kkk', 'eita', 'amei', 'mentira', 'vota', 'comeca') then return; end if;
+  if not exists (select 1 from players where id = p_player and room = p_code and device = p_device) then
+    raise exception 'DISPOSITIVO_INVALIDO';
+  end if;
+  update rooms
+     set reacts = jsonb_set(reacts, array[p_kind], to_jsonb(
+                    coalesce((reacts->>p_kind)::int, 0) + least(greatest(coalesce(p_n, 1), 1), 10)))
+   where code = p_code;
 end $$;
 
 -- o voto. Valida o aparelho, grava, conta, e revela sozinho quando todas votaram.
@@ -308,11 +354,30 @@ begin
 
   elsif p_action = 'add' then
     if coalesce(btrim(p_text), '') = '' then return; end if;
+    -- no lobby vai para o fim da fila; com o jogo rolando, é a próxima
     select coalesce(max(idx), -1) into v_max from questions where room = p_code;
-    insert into questions (room, idx, text) values (p_code, v_max + 1, left(btrim(p_text), 200));
+    select case when phase = 'lobby' then v_max else current_idx end into v_idx from rooms where code = p_code;
+    -- abre espaço em dois passos, para duas perguntas nunca ocuparem o mesmo lugar
+    update questions set idx = -(idx + 1) where room = p_code and idx > v_idx;
+    update questions set idx = -idx       where room = p_code and idx < 0;
+    insert into questions (room, idx, text) values (p_code, v_idx + 1, left(btrim(p_text), 200));
+
+  elsif p_action = 'player' then                      -- chegou alguém que não estava na lista
+    if coalesce(btrim(p_text), '') = '' then return; end if;
+    if exists (select 1 from players where room = p_code and lower(name) = lower(left(btrim(p_text), 40))) then
+      raise exception 'NOME_REPETIDO';
+    end if;
+    if (select count(*) from players where room = p_code) >= 40 then
+      raise exception 'LISTA_GRANDE_DEMAIS';
+    end if;
+    insert into players (room, name, slot)
+    select p_code, left(btrim(p_text), 40), max(slot) + 1 from players where room = p_code;
+
+  elsif p_action = 'fav' then                         -- marca ou desmarca um recado favorito
+    update notes set fav = not fav where room = p_code and id = p_text::uuid;
 
   elsif p_action = 'free' then                        -- libera um nome preso em outro aparelho
-    update players set device = null, joined = false
+    update players set device = null, joined = false, photo = null
      where room = p_code and lower(name) = lower(btrim(p_text));
     if not found then raise exception 'JOGADORA_INEXISTENTE'; end if;
 
@@ -320,6 +385,41 @@ begin
     update rooms set phase = 'final' where code = p_code;
   end if;
 end $$;
+
+-- ------------------------------------------------------------------ --
+--  SELFIES (Supabase Storage)
+--  Prepara o bucket `retro-da-noite`: abre por link, só JPG, até 256 KB.
+--  O bucket inteiro nunca passa de 50 MB, somando todas as festas (uma
+--  festa normal usa menos de 2 MB). Se um dia encher, o jogo continua sem
+--  selfies novas até você apagar as antigas em Storage > retro-da-noite.
+-- ------------------------------------------------------------------ --
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+     values ('retro-da-noite', 'retro-da-noite', true, 262144, array['image/jpeg'])
+on conflict (id) do update
+     set public = excluded.public, file_size_limit = excluded.file_size_limit,
+         allowed_mime_types = excluded.allowed_mime_types;
+
+-- só aceita foto de uma sala que existe e não acabou, até 5 por pessoa da
+-- lista, e enquanto couber no limite de 50 MB
+create or replace function can_upload(p_path text)
+returns boolean
+language plpgsql stable security definer set search_path = public as $$
+declare v_code text := split_part(p_path, '/', 1);
+begin
+  return p_path ~ '^[A-Z0-9]{5}/[0-9a-f]{32}\.jpg$'
+     and exists (select 1 from rooms where code = v_code and phase <> 'final')
+     and (select count(*) from storage.objects
+           where bucket_id = 'retro-da-noite' and name like v_code || '/%')
+         < 5 * (select count(*) from players where room = v_code)
+     and (select coalesce(sum(coalesce((metadata->>'size')::bigint, 262144)), 0) from storage.objects
+           where bucket_id = 'retro-da-noite')
+         <= 52428800 - 262144;
+end $$;
+
+drop policy if exists "enviar selfie da retro" on storage.objects;
+create policy "enviar selfie da retro" on storage.objects
+  for insert to anon, authenticated
+  with check (bucket_id = 'retro-da-noite' and public.can_upload(name));
 
 -- ------------------------------------------------------------------ --
 --  PERMISSÕES
@@ -331,6 +431,10 @@ grant execute on function room_state(text, uuid, text)                          
 grant execute on function join_room(text, uuid, text)                              to anon, authenticated;
 grant execute on function cast_vote(text, uuid, text, uuid, uuid, text, boolean)   to anon, authenticated;
 grant execute on function host_action(text, text, text, text)                      to anon, authenticated;
+
+grant execute on function set_photo(text, uuid, text, text)                        to anon, authenticated;
+grant execute on function react(text, uuid, text, text, int)                       to anon, authenticated;
+grant execute on function can_upload(text)                                         to anon, authenticated;
 
 -- avisa a API do Supabase que há funções novas
 notify pgrst, 'reload schema';
